@@ -4,6 +4,31 @@
 
 > 상태: M0 스파이크 완료 (2026-12-26). 다음 단계는 수집 파이프라인(M1)입니다. M0 코드는 [`ml/m0-spike`](https://github.com/NIsik419/gov-benefits-agent/tree/ml/m0-spike) 브랜치에 있고 main에는 아직 합치지 않았습니다.
 
+## 파이프라인 흐름
+
+```mermaid
+flowchart LR
+    API["정부24 공공서비스 API"]
+    M0["M0 수집·분석 스크립트 (ml/m0-spike)"]
+    Report["필드 분석 리포트 (m0-field-report.md)"]
+
+    subgraph Planned["설계 단계 (미구현 · 점선)"]
+        direction LR
+        Ingest["수집 파이프라인 (M1: raw/staging/mart, 변경 감지)"]
+        Rule["규칙 엔진 판정 (지원대상 원문 중심 · 코드 보조 → 가능 / 정보 부족 / 불가)"]
+        LLM["LLM 설명 · 인터뷰 (질문 생성 · 원문 근거 인용)"]
+    end
+
+    API -->|"구현 완료"| M0
+    M0 --> Report
+    API -.->|"설계"| Ingest
+    Ingest -.-> Rule
+    Rule -.->|"판정 결과 + 근거"| LLM
+
+    classDef planned stroke-dasharray: 5 5;
+    class Planned,Ingest,Rule,LLM planned;
+```
+
 ## 문제 → 판단 → 결과
 
 **문제.** 정부24 공공서비스는 10,850건입니다. 자격 조건이 코드와 글에 나뉘어 있어서, 신청해도 되는지 혼자 판단하기 어렵습니다. 신청 기간을 놓치면 다음 기회를 기다려야 합니다.
