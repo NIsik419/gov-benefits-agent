@@ -6,7 +6,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import engine  # noqa: E402
 import measure  # noqa: E402
-from engine import CANDIDATE, EXCLUDED, INELIGIBLE, NEEDS_INFO, Profile, judge  # noqa: E402
+import age_text  # noqa: E402
+from engine import CANDIDATE, EXCLUDED, INELIGIBLE, NEEDS_INFO, Profile, Service, judge  # noqa: E402
+from region import Region, resolve  # noqa: E402
 
 INCOME = ("JA0201", "JA0202", "JA0203", "JA0204", "JA0205")
 JOBSEEKER = Profile(26, "남성", 80, frozenset({"구직자/실업자"}), frozenset({"1인가구"}))
@@ -107,7 +109,92 @@ class EngineTest(unittest.TestCase):
         self.assertEqual((m["failed"]["나이"], m["only"]["나이"], m["failed"]["생애·직업"], m["only"]["생애·직업"]), (2, 1, 1, 0))
 
     def test_personas_file_loads(self):
-        self.assertEqual([p["id"] for p, _ in measure.load_personas()], ["v0-jobseeker", "v0-student", "v0-worker"])
+        self.assertEqual([p["id"] for p, _ in measure.load_personas()], ["v1-jobseeker", "v1-student", "v1-worker"])
+
+    def test_measure_steps_add_one_rule_at_a_time(self):
+        info = {"서비스ID": "A", "소관기관명": "강원특별자치도 고성군", "소관기관유형": "시군구", "소관기관코드": "9",
+                "사용자구분": "개인||소상공인", "지원대상": "19~39세 청년"}
+        r = row("JA1102", age=(19, 34), 서비스ID="A")
+        p = Profile(26, "남성", 80, frozenset(), frozenset(), "경기도")
+        got = [judge(r, p, s["A"]).status for s in measure.steps([info]).values()]
+        self.assertEqual(got, [EXCLUDED, EXCLUDED, INELIGIBLE, INELIGIBLE])
+
+
+class RegionFilterTest(unittest.TestCase):
+    def status(self, region, sido="경기도", gu="남양주시"):
+        return judge(row(), Profile(26, "남성", 80, frozenset(), frozenset(), sido, gu), Service(region=region)).status
+
+    def test_levels(self):
+        for region, want in ((Region("전국"), CANDIDATE), (Region("시도", "경기도"), CANDIDATE), (Region("시도", "서울특별시"), INELIGIBLE),
+                             (Region("시군구", "경기도", "남양주시"), CANDIDATE), (Region("시군구", "경기도", "수원시"), INELIGIBLE),
+                             (Region("미상"), NEEDS_INFO)):
+            self.assertEqual(self.status(region), want, region)
+
+    def test_unknown_residence_is_needs_info_not_ineligible(self):
+        self.assertEqual(self.status(Region("시군구", "경기도", "수원시"), gu=None), NEEDS_INFO)
+        self.assertEqual(self.status(Region("시군구", "서울특별시", "중구"), gu=None), INELIGIBLE)
+        self.assertEqual(self.status(Region("시도", "경기도"), None, None), NEEDS_INFO)
+        self.assertEqual(self.status(Region("전국"), None, None), CANDIDATE)
+
+    def test_same_sigungu_name_in_other_sido(self):
+        self.assertEqual(self.status(Region("시군구", "강원특별자치도", "고성군"), "경상남도", "고성군"), INELIGIBLE)
+
+    def test_profile_rejects_wrong_residence(self):
+        for kw in ({"sido": "경기"}, {"sido": "서울특별시", "sigungu": "남양주시"}, {"sigungu": "남양주시"}):
+            with self.assertRaises(ValueError):
+                Profile(**kw)
+
+    def test_resolve_prefers_code_and_flags_conflict(self):
+        table = {"1": ("경기도", "광주시"), "2": ("부산광역시", None)}
+        r = lambda n, t, c: resolve({"소관기관명": n, "소관기관유형": t, "소관기관코드": c}, table)  # noqa: E731
+        self.assertEqual(r("이름모를재단", "지방출자_출연기관", "1").sigungu, "광주시")
+        self.assertEqual(r("고양문화재단", "지방출자_출연기관", "2").level, "미상")
+        self.assertEqual(r("보건복지부", "중앙행정기관", "x").level, "전국")
+        self.assertEqual(r("경기도교육청", "교육청", "y").sido, "경기도")
+
+
+class MixedBusinessTest(unittest.TestCase):
+    def test_personal_service_becomes_needs_info(self):
+        d = judge(row("JA1102"), JOBSEEKER, Service(personal=True))
+        self.assertEqual((d.status, d.unknown), (NEEDS_INFO, ("사업자",)))
+        self.assertIn("영업중", d.reason)
+        self.assertEqual(judge(row("JA1102"), JOBSEEKER, Service(personal=False)).status, EXCLUDED)
+
+    def test_other_failure_still_wins(self):
+        self.assertEqual(judge(row("JA1102", age=(60, 120)), JOBSEEKER, Service(personal=True)).failed, ("나이",))
+
+
+class AgeTextTest(unittest.TestCase):
+    def ex(self, text):
+        a = age_text.extract(text)
+        return a and (a.lo, a.hi)
+
+    def test_extract(self):
+        for text, want in (("만18~49세의 청년", (18, 49)), ("19세 ~ 39세 이하", (19, 39)), ("만 18세 이상 ~ 만 40세 미만", (18, 39)),
+                           ("만 20세 이상 65세 미만의 자", (20, 64)), ("만 65세 이상 농업인", (65, None)), ("만 60세 초과", (61, None)),
+                           ("신청대상: 19세~39세 청년\n - 연령: 19세 ~ 39세 이하\n - 단기근로자의 경우 또는 별도 증빙", (19, 39))):
+            self.assertEqual(self.ex(text), want, text)
+
+    def test_does_not_guess(self):
+        for text in ("", "청년 누구나", "18세 이하 자녀가 있는 가구", "고엽제후유증 2세 환자", "19~34세 청년, 65세 이상 노인",
+                     "39세 이하 우선 선발", "○ 장애인\n○ 국가유공자\n○ 65세 이상", "2026. 1. 1. ~ 2026. 12. 31."):
+            self.assertIsNone(self.ex(text), text)
+
+    def test_differs_only_on_written_side(self):
+        a = age_text.extract("만 65세 이상 농업인")
+        self.assertFalse(age_text.differs(65, 80, a))
+        self.assertTrue(age_text.differs(60, 120, a))
+        self.assertFalse(age_text.differs(None, 18, age_text.extract("18세 이하")))
+
+    def test_mismatch_is_needs_info_unless_both_reject(self):
+        text, r = "19~39세 청년", row(age=(19, 34))
+        for age, want in ((37, NEEDS_INFO), (26, NEEDS_INFO), (45, INELIGIBLE)):
+            d = judge(r, Profile(age, "남성", 80, frozenset(), frozenset()), Service(target_text=text))
+            self.assertEqual(d.status, want, age)
+        self.assertIn("코드와 원문의 나이가 다름", judge(r, JOBSEEKER, Service(target_text=text)).reason)
+
+    def test_matching_text_changes_nothing(self):
+        self.assertEqual(judge(row(age=(19, 39)), JOBSEEKER, Service(target_text="19~39세 청년")).status, CANDIDATE)
 
 
 if __name__ == "__main__":

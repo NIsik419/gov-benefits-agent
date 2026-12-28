@@ -122,6 +122,17 @@ def code_table(rows: list[dict]) -> dict[str, tuple[str, str | None]]:
     return table
 
 
+def resolve(row: dict, table: dict[str, tuple[str, str | None]]) -> Region:
+    """서비스의 지역. 기관코드가 먼저, 코드로 모르면 이름 규칙. 둘이 다르면 미상으로 둔다."""
+    named = region_by_name(row["소관기관명"], row["소관기관유형"])
+    if row["소관기관코드"] not in table:  # 중앙행정기관·공공기관·교육청
+        return named
+    sido, gu = table[row["소관기관코드"]]
+    if named.level != "미상" and (named.sido, named.sigungu) != (sido, gu):
+        return Region("미상", rule="C", note=f"기관코드는 {sido} {gu or ''}, 이름은 {named.sido} {named.sigungu or ''}")
+    return Region("시군구" if gu else "시도", sido, gu, "C")
+
+
 def validate(rows: list[dict]) -> dict:
     """지방공기업·출연기관의 이름 규칙 결과를 기관코드와 대조한다. 기관 단위."""
     table = code_table(rows)

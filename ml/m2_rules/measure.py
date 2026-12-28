@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""페르소나별 후보 수와 거르는 그룹 분포. 저장된 원본만 읽는다 (API 호출 없음).
+"""규칙을 하나씩 더하며 페르소나별 후보 수를 잰다. 저장된 원본만 읽는다 (API 호출 없음).
 
   python ml/m2_rules/measure.py     # 마크다운 표를 화면에 출력
 """
@@ -11,27 +11,45 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / "ml" / "m1_pipeline")]
-from engine import CANDIDATE, EXCLUDED, GROUPS, INELIGIBLE, NEEDS_INFO, Profile, judge, spike  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from engine import CANDIDATE, EXCLUDED, GROUPS, INELIGIBLE, NEEDS_INFO, Profile, Service, judge, spike  # noqa: E402
+import region  # noqa: E402
 from store import Store  # noqa: E402
 
+STATUSES = (CANDIDATE, NEEDS_INFO, INELIGIBLE, EXCLUDED)
 
-def load_personas(path: Path = ROOT / "eval" / "personas.v0.jsonl") -> list[tuple[dict, Profile]]:
+
+def load_personas(path: Path = ROOT / "eval" / "personas.v1.jsonl") -> list[tuple[dict, Profile]]:
     rows = [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
-    return [(r, Profile(r["age"], r["gender"], r["income_percent"], frozenset(r["life"]), frozenset(r["household"]))) for r in rows]
+    return [(r, Profile(r["age"], r["gender"], r["income_percent"], frozenset(r["life"]), frozenset(r["household"]),
+                        r["sido"], r["sigungu"])) for r in rows]
 
 
-def measure(rows: list[dict], profile: Profile) -> dict:
-    status, failed, only, ids = Counter(), Counter(), Counter(), []
+def steps(list_rows: list[dict]) -> dict[str, dict[str, Service]]:
+    """단계 이름 → 서비스ID별 Service. 뒤 단계는 앞 단계의 규칙을 모두 포함한다."""
+    table = region.code_table(list_rows)
+    full = {r["서비스ID"]: Service(region.resolve(r, table), spike.is_personal(r), str(r["지원대상"] or "")) for r in list_rows}
+    return {
+        "0. 조건 코드만 (v0)": {i: Service() for i in full},
+        "1. + 지역 필터": {i: Service(region=s.region) for i, s in full.items()},
+        "2. + 개인·사업자 겸용 재분류": {i: Service(s.region, s.personal) for i, s in full.items()},
+        "3. + 나이 불일치 표시": full,
+    }
+
+
+def measure(rows: list[dict], profile: Profile, services: dict[str, Service] | None = None) -> dict:
+    status, failed, only, unknown, ids = Counter(), Counter(), Counter(), Counter(), {}
     for r in rows:
-        d = judge(r, profile)
+        sid = r.get("서비스ID")
+        d = judge(r, profile, services[sid] if services else Service())
         status[d.status] += 1
         failed.update(d.failed)
         if len(d.failed) == 1:
             only[d.failed[0]] += 1
-        if d.status == CANDIDATE:
-            ids.append(r.get("서비스ID"))
-    return {"status": status, "failed": failed, "only": only, "candidates": ids}
+        if d.status == NEEDS_INFO:
+            unknown[" + ".join(d.unknown)] += 1
+        ids.setdefault(d.status, set()).add(sid)
+    return {"status": status, "failed": failed, "only": only, "unknown": unknown, "ids": ids, "candidates": ids.get(CANDIDATE, set())}
 
 
 def table(head: list[str], rows: list[list]) -> str:
@@ -40,22 +58,34 @@ def table(head: list[str], rows: list[list]) -> str:
 
 def main() -> None:
     store = Store(ROOT / "data")
-    conds, info = store.load_rows("supportConditions"), {r["서비스ID"]: r for r in store.load_rows("serviceList")}
-    pct, total = spike.pct, len(conds)
-    results = [(p, measure(conds, prof)) for p, prof in load_personas()]
-    personal = {i for i, r in info.items() if spike.is_personal(r)}
-    target = {i for i in personal if any(spike.classify(info[i]))}
+    conds, info = store.load_rows("supportConditions"), store.load_rows("serviceList")
+    plan, people, total = steps(info), load_personas(), len(conds)
+    results = {name: [measure(conds, prof, svc) for _, prof in people] for name, svc in plan.items()}
+    first, last = list(results.values())[0], list(results.values())[-1]
 
     print(f"조건 {total}건\n")
-    print(table(["페르소나", "후보", "불가", "정보 부족", "제외(사업자)", "후보 중 사용자구분이 개인·가구", "후보 중 청년·구직"], [
-        [p["name"], f"{m['status'][CANDIDATE]} ({pct(m['status'][CANDIDATE], total)})", m["status"][INELIGIBLE], m["status"][NEEDS_INFO],
-         m["status"][EXCLUDED], len(personal & set(m["candidates"])), len(target & set(m["candidates"]))] for p, m in results]))
-    judged = total - results[0][1]["status"][EXCLUDED]
-    print(f"\n사업자 제외 뒤 {judged}건 기준, 그룹별로 떨어뜨린 서비스 수 (괄호: 그 그룹 하나 때문에 떨어진 수)\n")
-    print(table(["페르소나", *GROUPS], [[p["name"], *(f"{m['failed'][g]} ({m['only'][g]})" for g in GROUPS)] for p, m in results]))
-    excluded = {r["서비스ID"] for r in conds if judge(r, Profile()).status == EXCLUDED}
-    print(f"\n제외된 {len(excluded)}건 중 사용자구분에 개인·가구가 있는 것: {len(excluded & personal)}건")
-    print(f"세 페르소나 모두의 후보인 서비스: {len(set.intersection(*(set(m['candidates']) for _, m in results)))}건")
+    for i, (p, _) in enumerate(people):
+        print(f"### {p['name']} ({p['sido']} {p['sigungu'] or '시군구 모름'})\n")
+        print(table(["단계", *STATUSES, "후보 비율"], [[name, *(ms[i]["status"][s] for s in STATUSES),
+                    spike.pct(ms[i]["status"][CANDIDATE], total)] for name, ms in results.items()]), "\n")
+    print("마지막 단계에서 그룹별로 떨어뜨린 수 (괄호: 그 그룹 하나 때문에 떨어진 수)\n")
+    print(table(["페르소나", *GROUPS[:-1]], [[p["name"], *(f"{m['failed'][g]} ({m['only'][g]})" for g in GROUPS[:-1])]
+                                         for (p, _), m in zip(people, last)]))
+    print("\n마지막 단계의 정보 부족 사유\n")
+    for (p, _), m in zip(people, last):
+        print(f"- {p['name']}: " + ", ".join(f"{k} {v}" for k, v in m["unknown"].most_common()))
+    common = [len(set.intersection(*(m["candidates"] for m in ms))) for ms in (first, last)]
+    print(f"\n세 페르소나 공통 후보: {common[0]} → {common[1]}")
+
+    mixed = {r["서비스ID"] for r in info if spike.is_personal(r)} & first[0]["ids"][EXCLUDED]
+    print(f"\n개인·사업자 겸용 {len(mixed)}건의 마지막 상태\n")
+    print(table(["페르소나", *STATUSES], [[p["name"], *(len(mixed & m["ids"].get(s, set())) for s in STATUSES)] for (p, _), m in zip(people, last)]))
+
+    step2 = list(results.values())[2]
+    print("\n나이 불일치 표시로 바뀐 서비스\n")
+    print(table(["페르소나", "후보 → 정보 부족", "불가 → 정보 부족"], [
+        [p["name"], len(a["candidates"] & b["ids"].get(NEEDS_INFO, set())), len(a["ids"].get(INELIGIBLE, set()) & b["ids"].get(NEEDS_INFO, set()))]
+        for (p, _), a, b in zip(people, step2, last)]))
 
 
 if __name__ == "__main__":
