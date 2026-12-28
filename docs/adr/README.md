@@ -5,4 +5,4 @@
 
 | ADR | 제목 | 상태 | 날짜 |
 |---|---|---|---|
-| [0001](0001-rule-engine-decides-llm-explains.md) | 자격 판정은 규칙 엔진, 설명은 LLM | proposed | 2026-12-20 |
+| [0001](0001-rule-engine-decides-llm-explains.md) | 판정은 코드 + 지원대상 원문 구조화, 설명은 LLM | accepted | 2026-12-28 |
