@@ -1,0 +1,3 @@
+{"id": "v0-jobseeker", "name": "청년 구직자", "age": 26, "gender": "남성", "income_percent": 80, "life": ["구직자/실업자"], "household": ["1인가구"]}
+{"id": "v0-student", "name": "대학생", "age": 22, "gender": "여성", "income_percent": 120, "life": ["대학생/대학원생"], "household": []}
+{"id": "v0-worker", "name": "직장인", "age": 31, "gender": "남성", "income_percent": 150, "life": ["근로자/직장인"], "household": ["1인가구", "무주택세대"]}
