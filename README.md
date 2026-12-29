@@ -2,7 +2,7 @@
 
 사용자의 상황을 인터뷰로 묻고, 정부24 공공서비스 중 받을 가능성이 있는 혜택을 근거와 함께 찾아주는 에이전트입니다. 지금까지 만든 것은 정부24 전량 수집기, 데이터 리포트, 조건 코드와 거주 지역으로 거르는 1차 판정 엔진입니다. 원문은 나이만 코드와 비교합니다. 나머지 요건을 원문에서 읽는 판정과 인터뷰는 아직 구현하지 않았습니다.
 
-> 상태 (2026-12-30): [M0 스파이크](ml/m0_spike/README.md) 완료, [M1 수집 파이프라인](ml/m1_pipeline/README.md) 최소판과 규칙 엔진(조건 코드 + 지역) 동작. 지역까지 보면 가상 인물별 후보 313~347건, 세 명 공통 후보 233건. 후보에서 뽑은 30건 중 실제로 맞는 것은 5건(17%, 95% 구간 7~34%)이라([라벨 집계](docs/experiments/2026-12-29-label-results.md)), 추천할 것만 앞에 보이도록 [네 층으로 나누는 중](docs/experiments/2026-12-30-m2-layers-v2.md)입니다. 키워드 규칙으로 뽑은 핵심 추천 46건은 30건을 확인해 보니 80%가 핵심이었고(95% 구간 70~87%, [라벨 집계](docs/experiments/2026-12-30-layer-labels.md)), 받을 수 있는지까지 확인된 것은 43%입니다. 놓치는 핵심도 있습니다. LLM이 원문을 읽는 방식도 [비교](docs/experiments/2026-12-30-m2-llm-layers.md)했지만 더 낫지 않아 보류했습니다. 아직 안 된 것: 원문을 읽는 판정(나이 비교만 있음), LLM 설명.
+> 상태 (2026-12-30): [M0 스파이크](ml/m0_spike/README.md) 완료, [M1 수집 파이프라인](ml/m1_pipeline/README.md) 최소판과 규칙 엔진(조건 코드 + 지역) 동작. 지역까지 보면 가상 인물별 후보 313~347건, 세 명 공통 후보 233건. 후보에서 뽑은 30건 중 실제로 맞는 것은 5건(17%, 95% 구간 7~34%)이라([라벨 집계](docs/experiments/2026-12-29-label-results.md)), 추천할 것만 앞에 보이도록 [네 층으로 나누는 중](docs/experiments/2026-12-30-m2-layers-v2.md)입니다. 키워드 규칙으로 뽑은 핵심 추천 46건은 30건을 확인해 보니 80%가 핵심이었고(95% 구간 70~87%, [라벨 집계](docs/experiments/2026-12-30-layer-labels.md)), 받을 수 있는지까지 확인된 것은 43%입니다. 연소득을 물어도 50%까지만 올라([실험](docs/experiments/2026-12-30-m2-income-question.md)) 질문이 더 필요합니다. 놓치는 핵심도 있습니다. LLM이 원문을 읽는 방식도 [비교](docs/experiments/2026-12-30-m2-llm-layers.md)했지만 더 낫지 않아 보류했습니다. 아직 안 된 것: 원문을 읽는 판정(나이 비교만 있음), LLM 설명.
 
 ## 파이프라인 흐름
 
@@ -79,7 +79,7 @@ flowchart LR
 
 ## AI를 쓰는 곳과 쓰지 않는 곳
 
-자격 판정은 LLM에 맡기지 않는 것으로 설계했습니다. 같은 입력에 같은 답이 나와야 하고, 불가 사유를 댈 수 있어야 하기 때문입니다. 판정은 규칙 엔진이 `가능 / 정보 부족 / 불가` 세 상태로 내리고, LLM은 인터뷰 질문 문장과 원문을 인용한 설명만 맡습니다. 지금은 조건 코드와 지역으로 거르는 1차 판정만 있고 LLM 부분은 설계 단계입니다. 개발에서는 수집기, 리포트, 규칙 엔진 코드 작성을 Claude에 맡겼습니다. 결과는 단위 테스트 104개, 수집 실행 기록, 기관코드와의 대조, 별도 계산과의 비교로 확인했습니다.
+자격 판정은 LLM에 맡기지 않는 것으로 설계했습니다. 같은 입력에 같은 답이 나와야 하고, 불가 사유를 댈 수 있어야 하기 때문입니다. 판정은 규칙 엔진이 `가능 / 정보 부족 / 불가` 세 상태로 내리고, LLM은 인터뷰 질문 문장과 원문을 인용한 설명만 맡습니다. 지금은 조건 코드와 지역으로 거르는 1차 판정만 있고 LLM 부분은 설계 단계입니다. 개발에서는 수집기, 리포트, 규칙 엔진 코드 작성을 Claude에 맡겼습니다. 결과는 단위 테스트 108개, 수집 실행 기록, 기관코드와의 대조, 별도 계산과의 비교로 확인했습니다.
 
 최종 자격은 소관기관이 판단합니다. 이 서비스는 참고용입니다.
 
@@ -99,7 +99,7 @@ Python 3.10 이상이면 되고, 따로 설치할 패키지는 없습니다.
 
 ```bash
 # 키 없이: 단위 테스트, 요청 계획 보기
-python -m unittest ml/m0_spike/test_spike.py ml/m1_pipeline/test_collect.py ml/m1_pipeline/test_region_report.py ml/m2_rules/test_engine.py ml/m2_rules/test_needs_info_sheet.py ml/m2_rules/test_recall_sheet.py ml/m2_rules/test_score_labels.py ml/m2_rules/test_layers.py ml/m2_rules/test_layer_sheet.py ml/m2_rules/test_score_layers.py ml/m2_rules/test_llm_layers.py
+python -m unittest ml/m0_spike/test_spike.py ml/m1_pipeline/test_collect.py ml/m1_pipeline/test_region_report.py ml/m2_rules/test_engine.py ml/m2_rules/test_needs_info_sheet.py ml/m2_rules/test_recall_sheet.py ml/m2_rules/test_score_labels.py ml/m2_rules/test_layers.py ml/m2_rules/test_layer_sheet.py ml/m2_rules/test_score_layers.py ml/m2_rules/test_llm_layers.py ml/m2_rules/test_income_question.py
 python ml/m1_pipeline/collect.py detail --dry-run
 
 # 키가 있으면: 전량 수집 (호출 33회)
@@ -119,6 +119,9 @@ python ml/m2_rules/layers.py
 
 # 키워드 규칙과 LLM 분류 비교표 (저장된 결과만 읽음)
 python ml/m2_rules/llm_layers.py report
+
+# 연소득을 물었을 때 확정되는 자격 건수
+python ml/m2_rules/income_question.py
 ```
 
 실제 호출에는 공공데이터포털의 Decoding 키가 필요합니다. `.env.example`을 `.env`로 복사하고 `DATA_GO_KR_KEY`에 넣습니다. `.env`는 커밋하지 않습니다.
