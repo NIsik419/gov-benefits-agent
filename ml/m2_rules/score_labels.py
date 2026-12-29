@@ -26,12 +26,12 @@ Z = 1.96  # 95%
 
 _HEAD = re.compile(r"^#{2,3} ([AB]?\d+)\. (.+)$")
 _ID = re.compile(r"^- 서비스ID: (\S+)")
-_WHY = re.compile(r"^\s+- (탈락|보류) · ([^:]+): ")
+_WHY = re.compile(r"^[\s-]*- (탈락|보류) · ([^:]+): ")
 _LABEL_HEAD = re.compile(r"^\|\s*라벨 \(")
 _RULE = re.compile(r"^\|\s*:?-+")  # 표의 |---|---| 줄
 _POP = {"precision": re.compile(r"후보 (\d+)건 \(지문 `(\w+)`\)"),
-        "A": re.compile(r"^\| 정보 부족 \| (\d+) \| (\d+) \| `(\w+)`", re.M),
-        "B": re.compile(r"^\| 한 그룹만 탈락한 불가 \| (\d+) \| (\d+) \| `(\w+)`", re.M)}
+        "A": re.compile(r"^\|\s*정보 부족\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*`(\w+)`", re.M),
+        "B": re.compile(r"^\|\s*한 그룹만 탈락한 불가\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*`(\w+)`", re.M)}
 
 
 class SheetError(ValueError):
@@ -146,7 +146,7 @@ def render(cand: list[Item], held: list[Item], failed: list[Item], pop: dict[str
         "- 가설: (사람이 채움)",
         "- 예상: (라벨을 달기 전에 적은 것이 있으면 옮긴다. 없으면 \"기록 없음\")",
         "- 설정:",
-        "  - 라벨: 사람이 지원대상 원문을 보고 직접 달았다. 집계는 `python ml/m2_rules/score_labels.py`",
+        "  - 라벨: 작성자의 기준으로 AI가 초안을 달고, 작성자가 모두 검수했다. 집계는 `python ml/m2_rules/score_labels.py`",
         f"  - 표본: [후보 시트](../../eval/labeling-sheet.md) {len(cand)}건 (지문 `{pop['precision'][1]}`), [재현율 시트](../../eval/recall-sheet.md) "
         f"정보 부족 {len(held)}건 (`{pop['A'][1]}`)·불가 {len(failed)}건 (`{pop['B'][1]}`)",
         "  - 구간: 95% 윌슨 구간. 작은 집단에서 뽑은 효과(유한 모집단 보정)는 넣지 않아 실제보다 조금 넓다",
@@ -159,7 +159,7 @@ def render(cand: list[Item], held: list[Item], failed: list[Item], pop: dict[str
         "- 한계:",
         "  - 두 집단의 라벨을 합쳐 비율을 내지 않는다. 크기가 크게 다르다",
         "  - 둘 이상의 그룹에서 떨어진 불가와 제외된 서비스는 표본에 없다. 전체 재현율이 아니다",
-        "  - 한 사람이 한 가상 인물에 대해 단 라벨이다",
+        "  - 한 사람의 기준으로 한 가상 인물에 대해 단 라벨이다. 초안을 보고 검수했으므로 초안 쪽으로 기울었을 수 있다",
         *([f"  - 이유를 적지 않은 항목: {', '.join(no_note)}"] if no_note else []),
         "- 다음 실험:", ""])
 
