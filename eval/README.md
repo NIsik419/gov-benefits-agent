@@ -17,3 +17,7 @@
 
 라벨 60건은 작성자의 기준으로 AI가 초안을 달고 작성자가 모두 검수했다. 결과: [라벨 집계](../docs/experiments/2026-12-29-label-results.md)
 `layer-sheet.md`는 규칙이 핵심 추천으로 둔 후보 46건에서 뽑은 30건이다. 자격과 층을 따로 적는다.
+`layer-blind40.jsonl`은 규칙을 고칠 때 보지 않은 40건과 Claude가 매긴 층이다. 작성자가 확인한 정답이 아니다. `results/`는 LLM 분류의 원자료다.
+
+층 시트 집계: `python ml/m2_rules/score_layers.py`. 자격과 층 칸이 모두 채워져야 집계한다.
+`layer-sheet.md`의 라벨 30건은 작성자의 기준으로 AI가 초안을 달고 작성자가 모두 검수했다. 결과: [핵심 추천 라벨 집계](../docs/experiments/2026-12-30-layer-labels.md)

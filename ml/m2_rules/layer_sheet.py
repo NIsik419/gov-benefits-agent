@@ -18,6 +18,12 @@ from layers import CORE, PERSONA, layer, load  # noqa: E402
 from measure import ROOT, Store, load_personas  # noqa: E402
 
 SEED, SIZE = 42, 30
+LAYER_GUIDE = (  # LLM 분류(llm_layers.py)도 이 문장을 그대로 쓴다
+    "- 1 핵심 추천: 청년·구직·지역·소득을 보고 주는 것. 기본 목록에 보인다.",
+    "- 2 관심: 넓게 열려 있지만 분야가 뚜렷한 것. 관심 태그를 고르면 보인다.",
+    "- 3 사건·신분: 특정한 일을 겪었거나 특정 신분인 사람의 것. 상황 태그를 고르면 보인다.",
+    "- 4 행정 서비스: 민원. 검색하면 보인다.",
+)
 
 
 def item(i: int, info: dict) -> str:
@@ -47,10 +53,7 @@ def build(persona: dict, ids: set, rows: list[dict], run_ids: dict, seed: int) -
         "- 아님: 분명히 어긋나는 요건이 있다. 나이 제한이 없다거나 추천할 만하지 않다는 것은 아님의 이유가 아니다.",
         "- 애매함: 위 정보만으로는 알 수 없는 요건이 있거나, 원문이 모호하다.", "",
         "**층: 언제 보여 줄까?** (자격과 상관없이 고른다)", "",
-        "- 1 핵심 추천: 청년·구직·지역·소득을 보고 주는 것. 기본 목록에 보인다.",
-        "- 2 관심: 넓게 열려 있지만 분야가 뚜렷한 것. 관심 태그를 고르면 보인다.",
-        "- 3 사건·신분: 특정한 일을 겪었거나 특정 신분인 사람의 것. 상황 태그를 고르면 보인다.",
-        "- 4 행정 서비스: 민원. 검색하면 보인다.", "",
+        *LAYER_GUIDE, "",
         "**표본 추출**", "",
         f"- 모집단: `{persona['id']}` 후보 중 규칙이 핵심 추천으로 둔 {len(ids)}건 (지문 `{fingerprint(ids)}`)",
         f"- 방법: 서비스ID를 오름차순으로 정렬하고 `random.Random({seed}).sample(ids, {len(rows)})`. 단순 무작위, 뽑힌 순서대로 적음",
