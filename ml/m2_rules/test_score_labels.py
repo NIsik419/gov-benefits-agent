@@ -112,6 +112,20 @@ class ScoreTest(unittest.TestCase):
         padded = fill(self.lab, lab).replace("|---|---|", "| ------------- | --- |")
         self.assertEqual(self.run_with(lab, rec, lab=padded)[0], 0)
 
+    def test_sheet_saved_by_rich_editor(self):
+        """편집기가 빈 머리줄을 넣고, 칸 간격을 없애고, 목록 기호를 겹쳐 쓴 시트."""
+        lab, rec = self.full()
+        want = self.run_with(lab, rec)
+
+        def mangle(t):
+            t = re.sub(r"^(\|.*\|)\n(\|(?:---\|)+)\n", lambda m: "|" + "   |" * (m[2].count("|") - 1) + f"\n{m[2]}\n{m[1]}\n", t, flags=re.M)
+            t = re.sub(r"^\|.*\S.*\|$", lambda m: m[0] if "---" in m[0] or not m[0].strip("| ") else re.sub(r" *\| *", "|", m[0]), t, flags=re.M)
+            return re.sub(r"^  - (탈락|보류)", r"- - \1", t, flags=re.M)
+        self.lab, self.rec = mangle(fill(self.lab, lab)), mangle(fill(self.rec, rec))
+        self.assertIn("|집단|전체|표본|지문|", self.rec)
+        self.assertIn("- - 보류", self.rec)
+        self.assertEqual(self.run_with([], []), want)
+
     def test_deleted_item_is_an_error(self):
         lab, rec = self.full()
         cut = re.sub(r"## 30\. .*", "", fill(self.lab, lab), flags=re.S)
