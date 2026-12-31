@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine import CANDIDATE, Decision, judge  # noqa: E402
-from measure import ROOT, Store, load_personas, measure, steps  # noqa: E402
+from measure import LABELED_STEP, ROOT, Store, load_personas, measure, steps  # noqa: E402
 
 SEED, SIZE, PERSONA = 42, 30, "v1-jobseeker"
 
@@ -90,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
     store = Store(ROOT / "data")
     info = {r["서비스ID"]: r for r in store.load_rows("serviceList")}
     conds = {r["서비스ID"]: r for r in store.load_rows("supportConditions")}
-    services = list(steps(list(info.values())).values())[-1]
+    services = steps(list(info.values()))[LABELED_STEP]
     persona, profile = next((p, q) for p, q in load_personas() if p["id"] == PERSONA)
     ids = measure(list(conds.values()), profile, services)["candidates"]
     chosen = pick(ids, a.size, a.seed)

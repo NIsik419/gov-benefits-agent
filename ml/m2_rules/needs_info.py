@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine import CANDIDATE, INELIGIBLE, NEEDS_INFO, SIGUNGU, UNKNOWN, Decision, Profile, Service, judge  # noqa: E402
 from measure import ROOT, Store, load_personas, steps, table  # noqa: E402
 
-SIGUNGU_UNKNOWN, MIXED, AGE_DIFF, OTHER = CAUSES = ("시군구 미입력", "겸용 재분류", "나이 불일치", "그 외")
+SIGUNGU_UNKNOWN, MIXED, AGE_DIFF, INCOME_DIFF, OTHER = CAUSES = ("시군구 미입력", "겸용 재분류", "나이 불일치", "소득 불일치", "그 외")
 
 
 def causes(d: Decision) -> frozenset[str]:
@@ -25,6 +25,7 @@ def causes(d: Decision) -> frozenset[str]:
             out.add(MIXED if r.group == "사업자"
                     else SIGUNGU_UNKNOWN if r.group == "지역" and r.reason.endswith("거주 시군구를 모름")
                     else AGE_DIFF if r.group == "나이" and r.note.startswith("코드와 원문의 나이가 다름")
+                    else INCOME_DIFF if r.group == "소득" and r.note.startswith("코드와 원문의 소득이 다름")
                     else OTHER)
     return frozenset(out)
 

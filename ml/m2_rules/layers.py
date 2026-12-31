@@ -62,11 +62,12 @@ def layer(row: dict) -> tuple[str, str]:
     return NONE, ""
 
 
-def load() -> dict[str, dict[str, dict]]:
-    """{판정: {서비스ID: 목록 행}}. 후보와 정보 부족만."""
+def load(step: str | None = None) -> dict[str, dict[str, dict]]:
+    """{판정: {서비스ID: 목록 행}}. 후보와 정보 부족만. step 을 주지 않으면 가장 최신 규칙을 쓴다."""
     store = Store(ROOT / "data")
     info = {r["서비스ID"]: r for r in store.load_rows("serviceList")}
-    services = list(steps(list(info.values())).values())[-1]
+    plan = steps(list(info.values()))
+    services = plan[step] if step else list(plan.values())[-1]
     profile = next(q for p, q in load_personas() if p["id"] == PERSONA)
     out: dict[str, dict[str, dict]] = {CANDIDATE: {}, NEEDS_INFO: {}}
     for r in store.load_rows("supportConditions"):

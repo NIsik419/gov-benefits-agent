@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import engine  # noqa: E402
 import measure  # noqa: E402
 import age_text  # noqa: E402
+import income_text  # noqa: E402
 from engine import CANDIDATE, EXCLUDED, INELIGIBLE, NEEDS_INFO, Profile, Service, judge  # noqa: E402
 from region import Region, resolve  # noqa: E402
 
@@ -117,7 +118,7 @@ class EngineTest(unittest.TestCase):
         r = row("JA1102", age=(19, 34), 서비스ID="A")
         p = Profile(26, "남성", 80, frozenset(), frozenset(), "경기도")
         got = [judge(r, p, s["A"]).status for s in measure.steps([info]).values()]
-        self.assertEqual(got, [EXCLUDED, EXCLUDED, INELIGIBLE, INELIGIBLE])
+        self.assertEqual(got, [EXCLUDED, EXCLUDED, INELIGIBLE, INELIGIBLE, INELIGIBLE])
 
 
 class RegionFilterTest(unittest.TestCase):
@@ -195,6 +196,49 @@ class AgeTextTest(unittest.TestCase):
 
     def test_matching_text_changes_nothing(self):
         self.assertEqual(judge(row(age=(19, 39)), JOBSEEKER, Service(target_text="19~39세 청년")).status, CANDIDATE)
+
+
+class IncomeTextTest(unittest.TestCase):
+    def on(self, *codes):
+        return row(**{c: "Y" if c in codes else None for c in INCOME})
+
+    def status(self, r, percent, text, **kw):
+        return judge(r, Profile(26, "남성", percent, frozenset(), frozenset()), Service(target_text=text, **kw)).status
+
+    def test_extract(self):
+        for text, want in (("기준중위소득 120% 이하 가구", (120, True)), ("중위 소득의 60 % 미만인 자", (60, False)),
+                           ("○ 관내 청년\n○ 소득기준: 기준 중위소득 150%이하", (150, True)),
+                           ("○ 등록장애인\n○ 소득기준: 기준 중위소득 80% 이내", (80, True))):
+            got = income_text.extract(text)
+            self.assertEqual(got and (got.percent, got.inclusive), want, text)
+
+    def test_does_not_guess(self):
+        for text in ("", "저소득 가구", "연소득 5천만원 이하", "중위소득 120% 이하(국비), 중위소득 120% 초과(군비)", "중위소득 50% 초과 100% 이하",
+                     "중위소득 60% 이하, 한부모는 중위소득 63% 이하", "중위소득 150% 이하 출산가정 및 예외지원 대상자",
+                     "중위소득 60% 이하 우선 선발", "○ 중위소득 80% 이하\n○ 특수교육대상 학생"):
+            self.assertIsNone(income_text.extract(text), text)
+
+    def test_mismatch_is_needs_info_unless_both_reject(self):
+        r = self.on("JA0201")
+        for percent, want in ((80, NEEDS_INFO), (30, NEEDS_INFO), (150, INELIGIBLE)):
+            self.assertEqual(self.status(r, percent, "기준중위소득 120% 이하"), want, percent)
+        self.assertEqual(self.status(self.on("JA0203", "JA0204", "JA0205"), 30, "중위소득 80% 이하"), NEEDS_INFO)
+
+    def test_all_codes_on_or_none_means_no_limit(self):
+        for r in (row(), self.on()):
+            self.assertEqual(self.status(r, 180, "중위소득 150% 이하"), NEEDS_INFO)
+
+    def test_same_band_but_different_answer(self):
+        r = self.on(*INCOME[:4])  # 0~200%
+        self.assertEqual(self.status(r, 150, "중위소득 120% 이하"), NEEDS_INFO)
+        self.assertEqual(self.status(r, 110, "중위소득 120% 이하"), CANDIDATE)
+
+    def test_small_overlap_is_not_a_mismatch(self):
+        self.assertEqual(self.status(self.on("JA0201"), 40, "중위소득 52% 이하"), CANDIDATE)
+        self.assertEqual(self.status(self.on("JA0201", "JA0202"), 40, "중위소득 52% 이하"), CANDIDATE)
+
+    def test_can_be_turned_off_for_labeled_samples(self):
+        self.assertEqual(self.status(self.on("JA0201"), 80, "중위소득 120% 이하", check_income=False), INELIGIBLE)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""규칙 엔진: 지원조건 코드로 1차 판정하고, 서비스 정보(Service)를 주면 지역과 원문 나이도 본다.
+"""규칙 엔진: 지원조건 코드로 1차 판정하고, 서비스 정보(Service)를 주면 지역과 원문의 나이·소득도 본다.
 
 규칙 (공식 명세가 아니라 기존 구현 2곳의 해석, M0 실험 기록 참고)
   - 그룹 안은 OR, 그룹 사이는 AND
@@ -8,10 +8,11 @@
     단 사용자구분에 개인·가구가 있으면 빼지 않고 '정보 부족'으로 둔다
   - 지역: 전국은 통과. 시도가 다르면 탈락. 시도만 알고 시군구를 모르면 시군구 서비스는 '모름'
   - 코드 나이와 지원대상 원문 나이가 다르면 '모름'. 둘 다 이 사람을 받지 않을 때만 탈락
+  - 소득 코드와 원문의 중위소득 상한이 다를 때도 같다. 구간이 같아도 이 사람의 결과가 갈리면 '모름'
   - 탈락이 모름보다 먼저다
 
 '후보'는 코드로는 떨어지지 않았다는 뜻이지 '받을 수 있다'는 뜻이 아니다.
-지원대상 원문은 나이만 읽는다. 원문 추출 결과만으로 떨어뜨리지 않는다 (ADR-0001).
+지원대상 원문은 나이와 중위소득 상한만 읽는다. 원문 추출 결과만으로 떨어뜨리지 않는다 (ADR-0001).
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from pathlib import Path
 ML = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ML / "m2_rules"), str(ML / "m1_pipeline"), str(ML / "m0_spike")]
 import age_text  # noqa: E402
+import income_text  # noqa: E402
 import spike  # noqa: E402  (조건 코드 이름과 그룹 정의)
 from region import SIGUNGU, Region  # noqa: E402
 
@@ -68,6 +70,7 @@ class Service:
     region: Region | None = None
     personal: bool | None = None      # 사용자구분에 개인·가구가 있는가
     target_text: str | None = None    # 지원대상 원문
+    check_income: bool = True         # 원문의 중위소득 상한도 비교할까 (라벨 당시 규칙을 재현할 때만 끈다)
 
 
 @dataclass(frozen=True)
@@ -147,6 +150,23 @@ def judge_codes(row: dict, group: str, mine: set[str] | None) -> GroupResult:
     return GroupResult(group, PASS, f"{'·'.join(hit)} 해당") if hit else GroupResult(group, FAIL, f"{label} 대상, 해당 없음")
 
 
+def judge_income_with_text(row: dict, percent: float | None, text: str) -> GroupResult:
+    """소득 코드로 판정하되 원문의 중위소득 상한과 다르면 '모름'으로 바꾼다."""
+    by_code = judge_codes(row, "소득", None if percent is None else {income_code(percent)})
+    limit = income_text.extract(text)
+    if not limit:
+        return by_code
+    on = {c for c in CODES["소득"] if spike.is_on(row.get(c))}
+    split = percent is not None and (by_code.state == PASS) != limit.allows(percent)
+    if not split and not income_text.differs(on, limit):
+        return by_code
+    note = f"코드와 원문의 소득이 다름 (원문: {limit.quote})"
+    if by_code.state == FAIL and not limit.allows(percent):
+        return GroupResult("소득", FAIL, by_code.reason, note)
+    codes = "·".join(NAMES[c] for c in CODES["소득"] if c in on) or "없음"
+    return GroupResult("소득", UNKNOWN, f"{note}, 코드: {codes}", note)
+
+
 def income_code(percent: float) -> str:
     return next((code for upper, code in INCOME_UPPER if percent <= upper), "JA0205")
 
@@ -164,7 +184,8 @@ def judge(row: dict, p: Profile, service: Service = Service()) -> Decision:
         *([judge_region(service.region, p)] if service.region else []),
         judge_age(row, p.age) if service.target_text is None else judge_age_with_text(row, p.age, service.target_text),
         judge_codes(row, "성별", _codes({p.gender}) if p.gender else None),
-        judge_codes(row, "소득", None if p.income_percent is None else {income_code(p.income_percent)}),
+        judge_income_with_text(row, p.income_percent, service.target_text) if service.target_text and service.check_income
+        else judge_codes(row, "소득", None if p.income_percent is None else {income_code(p.income_percent)}),
         judge_codes(row, "생애·직업", _codes(p.life)),
         judge_codes(row, "가구", _codes(p.household)),
         *([GroupResult("사업자", UNKNOWN, f"개인·가구와 사업자를 함께 받는 서비스 ({biz}), 원문 확인 필요")] if biz else []),

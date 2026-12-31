@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine import CANDIDATE  # noqa: E402
 from labeling_sheet import fingerprint, pick, quote  # noqa: E402
 from layers import CORE, PERSONA, layer, load  # noqa: E402
-from measure import ROOT, Store, load_personas  # noqa: E402
+from measure import LABELED_STEP, ROOT, Store, load_personas  # noqa: E402
 
 SEED, SIZE = 42, 30
 LAYER_GUIDE = (  # LLM 분류(llm_layers.py)도 이 문장을 그대로 쓴다
@@ -71,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.out.exists():
         print(f"{a.out} 이 이미 있습니다. 라벨을 지키려고 덮어쓰지 않습니다. --out 으로 다른 파일을 지정하세요.", file=sys.stderr)
         return 1
-    core = {i: r for i, r in load()[CANDIDATE].items() if layer(r)[0] == CORE}
+    core = {i: r for i, r in load(LABELED_STEP)[CANDIDATE].items() if layer(r)[0] == CORE}
     persona = next(p for p, _ in load_personas() if p["id"] == PERSONA)
     chosen = [core[i] for i in pick(core, a.size, a.seed)]
     a.out.write_text(build(persona, set(core), chosen, Store(ROOT / "data").latest(), a.seed), encoding="utf-8", newline="\n")

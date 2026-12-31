@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import sys
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -16,6 +17,7 @@ from engine import CANDIDATE, EXCLUDED, GROUPS, INELIGIBLE, NEEDS_INFO, Profile,
 import region  # noqa: E402
 from store import Store  # noqa: E402
 
+LABELED_STEP = "3. + 나이 불일치 표시"  # 라벨링 시트의 표본을 뽑은 규칙. 시트는 이 단계에 고정한다
 STATUSES = (CANDIDATE, NEEDS_INFO, INELIGIBLE, EXCLUDED)
 
 
@@ -33,7 +35,8 @@ def steps(list_rows: list[dict]) -> dict[str, dict[str, Service]]:
         "0. 조건 코드만 (v0)": {i: Service() for i in full},
         "1. + 지역 필터": {i: Service(region=s.region) for i, s in full.items()},
         "2. + 개인·사업자 겸용 재분류": {i: Service(s.region, s.personal) for i, s in full.items()},
-        "3. + 나이 불일치 표시": full,
+        LABELED_STEP: {i: replace(s, check_income=False) for i, s in full.items()},
+        "4. + 소득 불일치 표시": full,
     }
 
 
@@ -81,11 +84,11 @@ def main() -> None:
     print(f"\n개인·사업자 겸용 {len(mixed)}건의 마지막 상태\n")
     print(table(["페르소나", *STATUSES], [[p["name"], *(len(mixed & m["ids"].get(s, set())) for s in STATUSES)] for (p, _), m in zip(people, last)]))
 
-    step2 = list(results.values())[2]
-    print("\n나이 불일치 표시로 바뀐 서비스\n")
-    print(table(["페르소나", "후보 → 정보 부족", "불가 → 정보 부족"], [
-        [p["name"], len(a["candidates"] & b["ids"].get(NEEDS_INFO, set())), len(a["ids"].get(INELIGIBLE, set()) & b["ids"].get(NEEDS_INFO, set()))]
-        for (p, _), a, b in zip(people, step2, last)]))
+    for title, before, after in zip(("나이", "소득"), list(results.values())[2:], list(results.values())[3:]):
+        print(f"\n{title} 불일치 표시로 바뀐 서비스\n")
+        print(table(["페르소나", "후보 → 정보 부족", "불가 → 정보 부족"], [
+            [p["name"], len(a["candidates"] & b["ids"].get(NEEDS_INFO, set())), len(a["ids"].get(INELIGIBLE, set()) & b["ids"].get(NEEDS_INFO, set()))]
+            for (p, _), a, b in zip(people, before, after)]))
 
 
 if __name__ == "__main__":

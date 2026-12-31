@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine import FAIL, INELIGIBLE, NEEDS_INFO, UNKNOWN, Decision, judge  # noqa: E402
 from labeling_sheet import PERSONA, fingerprint, pick, quote  # noqa: E402
-from measure import ROOT, Store, load_personas, steps, table  # noqa: E402
+from measure import LABELED_STEP, ROOT, Store, load_personas, steps, table  # noqa: E402
 
 SEED, SIZE = 42, 15
 
@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     store = Store(ROOT / "data")
     info = {r["서비스ID"]: r for r in store.load_rows("serviceList")}
-    services = list(steps(list(info.values())).values())[-1]
+    services = steps(list(info.values()))[LABELED_STEP]
     persona, profile = next((p, q) for p, q in load_personas() if p["id"] == PERSONA)
     decisions = {r["서비스ID"]: judge(r, profile, services[r["서비스ID"]]) for r in store.load_rows("supportConditions")}
     pops = populations(decisions)
